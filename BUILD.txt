@@ -1,0 +1,20 @@
+LookOut Tetris — native Android + native iOS
+============================================
+
+Android
+-------
+- Open the `android` folder in Android Studio (Giraffe+). Let it install the Gradle wrapper if prompted, or use File → Sync Project.
+- Add optional background music: place `bgm.mp3` in `android/app/src/main/assets/bgm.mp3` (folder may not exist yet; create `assets`). Without it, effects still play via short tones.
+- Official Tetris theme and sounds are copyrighted; use royalty-free substitutes you are allowed to distribute.
+
+iOS (Xcode on a Mac)
+--------------------
+1. Xcode → File → New → Project → App. Product name LookOutBelow, SwiftUI, Swift.
+2. Delete the default App file if needed. Drag everything under `ios/LookOutBelow/LookOutBelow/` into the app target (ensure “Copy if needed” and target membership checked).
+3. In the target’s Info, add `NSLocalNetworkUsageDescription`: e.g. “Local network is used for head‑to‑head games on Wi‑Fi.”
+4. Optional: add `bgm.mp3` to the app bundle for looping music (same copyright note as Android).
+5. Build and run on two devices on the same LAN: one taps Host, the other Join with the host’s IPv4; port 17339.
+
+Cross‑platform LAN
+------------------
+Piece bags use the same `PortableRandom` algorithm on both platforms so one shared seed yields the same piece order.

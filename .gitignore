@@ -1,0 +1,33 @@
+# Android
+android/.gradle/
+android/**/build/
+android/**/.cxx/
+android/local.properties
+android/*.iml
+android/.idea/
+android/captures/
+android/.externalNativeBuild/
+*.apk
+*.aab
+*.dex
+*.class
+
+# Xcode / iOS
+*.xcuserstate
+xcuserdata/
+DerivedData/
+*.hmap
+*.ipa
+*.dSYM.zip
+*.dSYM
+
+# OS / IDE
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+.vscode/
+
+# Secrets
+*.jks
+*.keystore
