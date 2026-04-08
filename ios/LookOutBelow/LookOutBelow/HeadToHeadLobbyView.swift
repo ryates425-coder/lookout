@@ -9,42 +9,42 @@ struct HeadToHeadLobbyView: View {
 
     @State private var vm: IOSGameViewModel?
     @State private var showGame = false
+    @State private var joinRoomCode = ""
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("Play head-to-head").font(.title2.bold())
             Text(
-                "Same Wi‑Fi as your opponent. This device runs a small HTTP match service (LocXX-style). Pick a player and tap Play to connect — no invite/accept step."
+                "Host or join with a room code (Nakama). Set NAKAMA_HOST, NAKAMA_PORT, NAKAMA_USE_SSL, and NAKAMA_SERVER_KEY in the app Info.plist — see BUILD.txt."
             )
             .font(.subheadline)
             .foregroundStyle(.secondary)
+
             TextField("Screen name", text: $userSettings.headToHeadScreenName)
                 .textFieldStyle(.roundedBorder)
                 .textInputAutocapitalization(.words)
                 .onChange(of: userSettings.headToHeadScreenName) { _, _ in
                     lobby.refreshAdvertising(userSettings: userSettings)
                 }
-            Text("Players nearby").font(.title3)
-            if lobby.peers.isEmpty {
-                Text(lobby.status.isEmpty ? "No one else in the lobby yet." : lobby.status)
+
+            Button(lobby.onlineHostBusy ? "Starting…" : "Host online game") {
+                lobby.beginOnlineNakamaHost()
+            }
+            .disabled(lobby.onlineHostBusy || lobby.outgoingBusy)
+            if let code = lobby.nakamaRoomCode {
+                Text("Share room code: \(code)").font(.title3)
+                Text("Waiting for opponent…")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
-            } else {
-                List {
-                    ForEach(lobby.peers) { peer in
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(peer.displayLabel).font(.body)
-                            Button(lobby.outgoingBusy ? "Please wait…" : "Play") {
-                                lobby.challenge(peer: peer)
-                            }
-                            .disabled(lobby.outgoingBusy)
-                        }
-                        .listRowSeparator(.visible)
-                    }
-                }
-                .listStyle(.plain)
-                .frame(maxHeight: 280)
             }
+            TextField("Room code", text: $joinRoomCode)
+                .textFieldStyle(.roundedBorder)
+                .textInputAutocapitalization(.characters)
+            Button(lobby.outgoingBusy ? "Connecting…" : "Join online game") {
+                lobby.joinOnlineNakama(roomCode: joinRoomCode)
+            }
+            .disabled(lobby.outgoingBusy || lobby.onlineHostBusy)
+
             if let err = lobby.error {
                 Text(err).font(.footnote).foregroundStyle(.red)
             }
@@ -61,14 +61,12 @@ struct HeadToHeadLobbyView: View {
                 vm = IOSGameViewModel(seed: seed, single: false, appModel: appModel, userSettings: userSettings)
                 showGame = true
             }
-            lobby.start(appModel: appModel, userSettings: userSettings)
+            lobby.prepareOnlineLobby(appModel: appModel, userSettings: userSettings)
         }
         .onDisappear {
             lobby.stop()
         }
         .fullScreenCover(isPresented: $showGame, onDismiss: {
-            // Must run stop() while lanSession is still set: stop() sends leftGame then closes.
-            // Previously we nilled the session here before vm deinit, so sendLeftGame was a no-op.
             vm?.stop()
             VersusBus.shared.reset()
             vm = nil

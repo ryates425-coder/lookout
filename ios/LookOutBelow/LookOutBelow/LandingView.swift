@@ -19,7 +19,7 @@ struct LandingView: View {
             VStack(spacing: 20) {
                 Text("Look Out Below!").font(.largeTitle.bold())
                 Text(
-                    "Single player saves your best score. Play head-to-head on the same Wi‑Fi: open the lobby, pick a player, send an invite, then play when they accept."
+                    "Single player saves your best score. Play head-to-head online: open the lobby, host or join with a room code."
                 )
                 .multilineTextAlignment(.center)
                 .font(.subheadline)

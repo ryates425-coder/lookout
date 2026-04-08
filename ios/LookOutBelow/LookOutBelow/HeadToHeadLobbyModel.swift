@@ -37,6 +37,10 @@ final class HeadToHeadLobbyModel: ObservableObject {
     @Published var error: String?
     @Published var outgoingBusy = false
 
+    @Published var nakamaRoomCode: String?
+
+    @Published var onlineHostBusy = false
+
     var onMatchSeed: ((Int64) -> Void)?
 
     private weak var appModel: AppModel?
@@ -46,6 +50,8 @@ final class HeadToHeadLobbyModel: ObservableObject {
     private var browser: NWBrowser?
     private var localPublishedName: String = ""
     private var hostingSession: HttpLanMatchSession?
+
+    private var nakamaSession: NakamaVersusSession?
 
     func start(appModel: AppModel, userSettings: UserSettings) {
         stop()
@@ -93,6 +99,10 @@ final class HeadToHeadLobbyModel: ObservableObject {
 
     func stop() {
         stopBrowseOnly()
+        nakamaSession?.close()
+        nakamaSession = nil
+        nakamaRoomCode = nil
+        onlineHostBusy = false
         hostingSession?.close()
         if appModel?.lanSession === hostingSession {
             appModel?.lanSession = nil
@@ -101,11 +111,102 @@ final class HeadToHeadLobbyModel: ObservableObject {
         peers = []
     }
 
+    /// Online-only lobby: no LAN mDNS / HTTP host until the user taps Host online.
+    func prepareOnlineLobby(appModel: AppModel, userSettings: UserSettings) {
+        self.appModel = appModel
+        self.userSettings = userSettings
+        appModel.lanSession?.close()
+        appModel.lanSession = nil
+        VersusBus.shared.reset()
+        stop()
+        localPublishedName = H2hNsd.localServiceName(instanceId: userSettings.headToHeadInstanceId, displayName: userSettings.headToHeadScreenName)
+        status = ""
+        error = nil
+    }
+
+    private func wireNakamaSession(_ session: NakamaVersusSession) {
+        guard let appModel else { return }
+        session.onInboundVersusPause = { appModel.enqueueVersusPeerPause(ackMsgId: $0) }
+        session.onInboundVersusResume = { appModel.enqueueVersusPeerResume(ackMsgId: $0) }
+        session.onInboundVersusGarbage = { appModel.enqueueVersusPeerGarbage(rows: $0, ackMsgId: $1) }
+        session.onMatchSeed = { [weak self] seed in
+            DispatchQueue.main.async {
+                guard let self else { return }
+                appModel.lanSession = session
+                self.outgoingBusy = false
+                self.onlineHostBusy = false
+                self.onMatchSeed?(seed)
+            }
+        }
+        session.onPeerEliminated = { VersusBus.shared.peerEliminated() }
+        session.onPeerLeftGame = { msgId in appModel.enqueueVersusPeerLeft(ackMsgId: msgId) }
+        session.onDisconnected = { VersusBus.shared.peerConnectionLost() }
+        session.onError = { [weak self] msg in
+            DispatchQueue.main.async {
+                session.close()
+                if appModel.lanSession === session { appModel.lanSession = nil }
+                self?.nakamaSession = nil
+                self?.error = msg
+                self?.outgoingBusy = false
+                self?.onlineHostBusy = false
+            }
+        }
+    }
+
+    func beginOnlineNakamaHost() {
+        guard let appModel, let userSettings else { return }
+        if onlineHostBusy { return }
+        let name = userSettings.headToHeadScreenName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty {
+            error = "Enter a screen name first."
+            return
+        }
+        error = nil
+        stop()
+        onlineHostBusy = true
+        VersusBus.shared.reset()
+        let conn = LookoutNakamaConnection.fromBundle()
+        let seed = Int64(Date().timeIntervalSince1970 * 1000) ^ Int64.random(in: .min ... .max)
+        let session = NakamaVersusSession()
+        wireNakamaSession(session)
+        nakamaSession = session
+        appModel.lanSession = session
+        session.startHosting(displayName: name, hostSeed: seed, conn: conn) { [weak self] code in
+            DispatchQueue.main.async {
+                self?.nakamaRoomCode = code
+                self?.onlineHostBusy = false
+            }
+        }
+    }
+
+    func joinOnlineNakama(roomCode: String) {
+        guard let appModel, let userSettings else { return }
+        if outgoingBusy { return }
+        let name = userSettings.headToHeadScreenName.trimmingCharacters(in: .whitespacesAndNewlines)
+        if name.isEmpty {
+            error = "Enter a screen name first."
+            return
+        }
+        let trimmed = roomCode.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.isEmpty {
+            error = "Enter a room code."
+            return
+        }
+        error = nil
+        outgoingBusy = true
+        stop()
+        VersusBus.shared.reset()
+        let conn = LookoutNakamaConnection.fromBundle()
+        let session = NakamaVersusSession()
+        wireNakamaSession(session)
+        nakamaSession = session
+        appModel.lanSession = session
+        session.connectJoiner(displayName: name, roomInput: trimmed, conn: conn)
+    }
+
     func refreshAdvertising(userSettings: UserSettings) {
         self.userSettings = userSettings
         localPublishedName = H2hNsd.localServiceName(instanceId: userSettings.headToHeadInstanceId, displayName: userSettings.headToHeadScreenName)
-        stop()
-        if let am = appModel { start(appModel: am, userSettings: userSettings) }
     }
 
     func challenge(peer: H2HPeer) {

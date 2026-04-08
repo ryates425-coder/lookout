@@ -7,14 +7,24 @@ Android
 - Add optional background music: place `bgm.mp3` in `android/app/src/main/assets/bgm.mp3` (folder may not exist yet; create `assets`). Without it, effects still play via short tones.
 - Official Tetris theme and sounds are copyrighted; use royalty-free substitutes you are allowed to distribute.
 
+Online (Nakama) — Android
+-------------------------
+- Add to `android/local.properties` (not committed): `nakama.host`, `nakama.port` (7350 local, **443** typical on Azure HTTPS ingress), `nakama.ssl` (`true`/`false`), `nakama.serverKey` (`defaultkey` or your server key). Values flow into `BuildConfig` as `NAKAMA_*`.
+- LAN / HTTP head‑to‑head and raw TCP are unchanged; the head‑to‑head screen has **Same Wi‑Fi** and **Online** tabs.
+- Room keys use the `lookoutbelow:` prefix so they do not collide with other apps (e.g. LocXX’s `locxx:`) on a shared cluster.
+- For emulator vs Azure, TLS, and single HTTP/WebSocket port, the LocXX project’s `server/nakama/README.md` matches the mental model used here (REST device auth on the public port; no custom Nakama Lua needed for relay MVP).
+
 iOS (Xcode on a Mac)
 --------------------
 1. Xcode → File → New → Project → App. Product name LookOutBelow, SwiftUI, Swift.
 2. Delete the default App file if needed. Drag everything under `ios/LookOutBelow/LookOutBelow/` into the app target (ensure “Copy if needed” and target membership checked).
-3. In the target’s Info, add `NSLocalNetworkUsageDescription`: e.g. “Local network is used for head‑to‑head games on Wi‑Fi.”
-4. Add `NSBonjourServices` (array): one entry `_lookoutbelow-h2h._tcp` so the head‑to‑head lobby can advertise and browse on the LAN.
+3. Swift Package Manager: add **Nakama** from `https://github.com/heroiclabs/nakama-swift` (e.g. **Exact** version `v1.2.0` or a newer compatible 1.x release), and link the product to the app target.
+4. In the target’s **Info** (custom iOS target properties), add:
+   - `NSLocalNetworkUsageDescription`: e.g. “Local network is used for head‑to‑head games on Wi‑Fi.”
+   - `NSBonjourServices` (array): `_lookoutbelow-h2h._tcp`
+   - `NAKAMA_HOST` (String), `NAKAMA_PORT` (Number), `NAKAMA_USE_SSL` (Boolean or String `true`/`false`), `NAKAMA_SERVER_KEY` (String) — same meanings as Android `local.properties` (443 + SSL on Azure is typical).
 5. Optional: add `bgm.mp3` to the app bundle for looping music (same copyright note as Android).
-6. Build and run on two devices on the same Wi‑Fi: open “Play head-to-head”, enter a screen name, pick the other device, tap Play (LocXX-style HTTP on port 28765 + mDNS; no invite/accept). “Host on LAN” / “Join host” still use raw TCP port 17339.
+6. Build and run: **Play head-to-head** → **Same Wi‑Fi** tab matches the Android LAN flow; **Online** tab hosts or joins via Nakama room codes.
 
 Cross‑platform LAN
 ------------------

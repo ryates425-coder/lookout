@@ -22,13 +22,19 @@ import androidx.lifecycle.AndroidViewModel
 
 import androidx.lifecycle.viewModelScope
 
+import com.lookoutbelow.tetris.BuildConfig
+
 import com.lookoutbelow.tetris.TetrisApplication
 
 import com.lookoutbelow.tetris.VersusPeerNetEvent
 
 import com.lookoutbelow.tetris.data.HeadToHeadLobbyStore
 
+import com.lookoutbelow.tetris.nakama.lookoutNakamaDeviceId
+
 import com.lookoutbelow.tetris.net.HttpLanMatchSession
+
+import com.lookoutbelow.tetris.net.NakamaVersusSession
 
 import com.lookoutbelow.tetris.net.NetUtil
 
@@ -143,6 +149,16 @@ class HeadToHeadLobbyViewModel(
     /** HTTP host for this lobby screen ([HttpLanMatchSession]); same instance becomes [TetrisApplication.lanSession] until join as client. */
 
     private var hostingSession: HttpLanMatchSession? = null
+
+    private var nakamaVersusSession: NakamaVersusSession? = null
+
+    private val _nakamaRoomCode = MutableStateFlow<String?>(null)
+
+    val nakamaRoomCode: StateFlow<String?> = _nakamaRoomCode.asStateFlow()
+
+    private val _onlineHostBusy = MutableStateFlow(false)
+
+    val onlineHostBusy: StateFlow<Boolean> = _onlineHostBusy.asStateFlow()
 
 
 
@@ -502,21 +518,72 @@ class HeadToHeadLobbyViewModel(
 
         _error.value = null
 
-        _status.value = "Hosting and looking for players on this Wi‑Fi…"
+        _status.value = ""
 
-        startNetworking()
+        VersusSignals.reset()
+
+        app.lanSession?.close()
+
+        app.lanSession = null
 
     }
 
 
 
-    fun onScreenHidden() {
+    /**
+     * Composable left the composition (e.g. navigated to versus). Stop mDNS only; keep
+     * [hostingSession] / [nakamaVersusSession] alive as [TetrisApplication.lanSession] for gameplay.
+     */
+    fun onLobbyComposableDisposed() {
 
         stopLobbyMdnsOnly()
 
         debounceSave?.cancel()
 
         debounceSave = null
+
+    }
+
+    /** User pressed Back from the lobby (not entering a match). Tear down local host + Nakama waiting room. */
+    fun onExitLobbyViaBack() {
+
+        stopLobbyMdnsOnly()
+
+        debounceSave?.cancel()
+
+        debounceSave = null
+
+        nakamaVersusSession?.let { s ->
+
+            s.close()
+
+            if (app.lanSession === s) {
+
+                app.lanSession = null
+
+            }
+
+        }
+
+        nakamaVersusSession = null
+
+        _nakamaRoomCode.value = null
+
+        _onlineHostBusy.value = false
+
+        hostingSession?.let { h ->
+
+            h.close()
+
+            if (app.lanSession === h) {
+
+                app.lanSession = null
+
+            }
+
+        }
+
+        hostingSession = null
 
     }
 
@@ -535,8 +602,6 @@ class HeadToHeadLobbyViewModel(
                 delay(550)
 
                 store.setDisplayName(_displayNameField.value)
-
-                requestAdvertisementRestart()
 
             }
 
@@ -729,6 +794,12 @@ class HeadToHeadLobbyViewModel(
         flushPeers()
 
         VersusSignals.reset()
+
+        nakamaVersusSession?.close()
+
+        nakamaVersusSession = null
+
+        _nakamaRoomCode.value = null
 
         app.lanSession?.close()
 
@@ -974,11 +1045,245 @@ class HeadToHeadLobbyViewModel(
 
     }
 
+    private fun cancelOnlineNakama() {
+
+        val s = nakamaVersusSession ?: return
+
+        s.close()
+
+        if (app.lanSession === s) {
+
+            app.lanSession = null
+
+        }
+
+        nakamaVersusSession = null
+
+        _nakamaRoomCode.value = null
+
+        _onlineHostBusy.value = false
+
+    }
+
+    /** Switching to the Online tab: tear down LAN HTTP host and mDNS (same Wi‑Fi path). */
+
+    fun onOnlineTabSelected() {
+
+        stopLobbyMdnsOnly()
+
+        val h = hostingSession
+
+        hostingSession = null
+
+        h?.close()
+
+        if (app.lanSession === h) {
+
+            app.lanSession = null
+
+        }
+
+        _status.value = ""
+
+    }
+
+    private fun buildNakamaSession(holder: Array<NakamaVersusSession?>): NakamaVersusSession {
+
+        val ctx = getApplication<Application>().applicationContext
+
+        return NakamaVersusSession(
+
+            serverKey = BuildConfig.NAKAMA_SERVER_KEY,
+
+            hostRaw = BuildConfig.NAKAMA_HOST,
+
+            port = BuildConfig.NAKAMA_PORT,
+
+            useSsl = BuildConfig.NAKAMA_USE_SSL,
+
+            deviceId = ctx.lookoutNakamaDeviceId(),
+
+            onMatchSeed = { seed ->
+
+                mainHandler.post {
+
+                    app.lanSession = holder[0]
+
+                    _outgoingBusy.value = false
+
+                    _onlineHostBusy.value = false
+
+                    onNavigateVersus(seed)
+
+                }
+
+            },
+
+            onPeerEliminated = { VersusSignals.peerEliminated() },
+
+            onPeerGarbageRows = { rows, msgId ->
+
+                app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.GarbageRows(rows, msgId))
+
+            },
+
+            onPeerVersusPause = { msgId ->
+
+                app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.Pause(msgId))
+
+            },
+
+            onPeerVersusResume = { msgId ->
+
+                app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.Resume(msgId))
+
+            },
+
+            onPeerLeftGame = { msgId ->
+
+                app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.PeerLeft(msgId))
+
+            },
+
+            onDisconnected = { VersusSignals.peerConnectionLost() },
+
+            onError = { msg ->
+
+                mainHandler.post {
+
+                    _error.value = msg
+
+                    val s = holder[0]
+
+                    s?.close()
+
+                    if (app.lanSession === s) {
+
+                        app.lanSession = null
+
+                    }
+
+                    if (nakamaVersusSession === s) {
+
+                        nakamaVersusSession = null
+
+                    }
+
+                    _outgoingBusy.value = false
+
+                    _onlineHostBusy.value = false
+
+                }
+
+            },
+
+        )
+
+    }
+
+    fun beginOnlineNakamaHost() {
+
+        if (_onlineHostBusy.value) return
+
+        val name = _displayNameField.value.trim()
+
+        if (name.isEmpty()) {
+
+            _error.value = "Enter a screen name first."
+
+            return
+
+        }
+
+        _error.value = null
+
+        onOnlineTabSelected()
+
+        cancelOnlineNakama()
+
+        _onlineHostBusy.value = true
+
+        VersusSignals.reset()
+
+        val holder = arrayOfNulls<NakamaVersusSession>(1)
+
+        val session = buildNakamaSession(holder)
+
+        holder[0] = session
+
+        nakamaVersusSession = session
+
+        app.lanSession = session
+
+        val seed = System.currentTimeMillis() xor System.nanoTime()
+
+        session.startHosting(name, seed) { code ->
+
+            mainHandler.post {
+
+                _nakamaRoomCode.value = code
+
+                _onlineHostBusy.value = false
+
+            }
+
+        }
+
+    }
+
+    fun joinOnlineNakama(roomCode: String) {
+
+        if (_outgoingBusy.value) return
+
+        val name = _displayNameField.value.trim()
+
+        if (name.isEmpty()) {
+
+            _error.value = "Enter a screen name first."
+
+            return
+
+        }
+
+        val trimmedCode = roomCode.trim()
+
+        if (trimmedCode.isEmpty()) {
+
+            _error.value = "Enter a room code."
+
+            return
+
+        }
+
+        _error.value = null
+
+        _outgoingBusy.value = true
+
+        onOnlineTabSelected()
+
+        cancelOnlineNakama()
+
+        VersusSignals.reset()
+
+        val holder = arrayOfNulls<NakamaVersusSession>(1)
+
+        val session = buildNakamaSession(holder)
+
+        holder[0] = session
+
+        nakamaVersusSession = session
+
+        app.lanSession = session
+
+        session.connectJoiner(name, trimmedCode)
+
+    }
+
 
 
     override fun onCleared() {
 
-        onScreenHidden()
+        onExitLobbyViaBack()
 
         super.onCleared()
 

@@ -9,8 +9,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -19,7 +17,9 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -48,20 +48,22 @@ fun HeadToHeadLobbyScreen(nav: NavController) {
         val name = store.displayName.first()
         vm.onScreenVisible(iid, name)
     }
+
     DisposableEffect(Unit) {
-        onDispose { vm.onScreenHidden() }
+        onDispose { vm.onLobbyComposableDisposed() }
     }
 
     BackHandler {
-        vm.onScreenHidden()
+        vm.onExitLobbyViaBack()
         nav.popBackStack()
     }
 
     val displayName by vm.displayNameField.collectAsStateWithLifecycle()
-    val peers by vm.peers.collectAsStateWithLifecycle()
-    val status by vm.status.collectAsStateWithLifecycle()
     val err by vm.error.collectAsStateWithLifecycle()
     val busy by vm.outgoingBusy.collectAsStateWithLifecycle()
+    val nakamaRoom by vm.nakamaRoomCode.collectAsStateWithLifecycle()
+    val onlineHostBusy by vm.onlineHostBusy.collectAsStateWithLifecycle()
+    var joinCode by remember { mutableStateOf("") }
 
     Column(
         modifier =
@@ -72,7 +74,7 @@ fun HeadToHeadLobbyScreen(nav: NavController) {
     ) {
         Text("Play head-to-head", style = MaterialTheme.typography.headlineSmall)
         Text(
-            "Same Wi‑Fi as your opponent. This device hosts a small HTTP match service (like LocXX). Enter a screen name, pick a player, tap Play to connect — no separate accept step.",
+            "Host or join with a room code (Nakama). Configure nakama.host, nakama.port (often 443 on Azure), nakama.ssl, and nakama.serverKey in local.properties — see BUILD.txt.",
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Start,
         )
@@ -83,36 +85,38 @@ fun HeadToHeadLobbyScreen(nav: NavController) {
             label = { Text("Screen name") },
             singleLine = true,
         )
-        Text(
-            "Players nearby",
-            style = MaterialTheme.typography.titleMedium,
-        )
-        if (peers.isEmpty()) {
+        Button(
+            onClick = { vm.beginOnlineNakamaHost() },
+            enabled = !onlineHostBusy && !busy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (onlineHostBusy) "Starting…" else "Host online game")
+        }
+        nakamaRoom?.let { code ->
             Text(
-                status.ifBlank { "No one else in the lobby yet." },
+                "Share room code: $code",
+                style = MaterialTheme.typography.titleMedium,
+            )
+            Text(
+                "Waiting for opponent to join…",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
-        } else {
-            LazyColumn(
-                modifier =
-                    Modifier
-                        .weight(1f, fill = true),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                items(peers, key = { it.serviceName }) { peer ->
-                    Column(Modifier.fillMaxWidth()) {
-                        Text(peer.displayLabel, style = MaterialTheme.typography.bodyLarge)
-                        Button(
-                            onClick = { vm.challenge(peer) },
-                            enabled = !busy,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Text(if (busy) "Please wait…" else "Play")
-                        }
-                    }
-                }
-            }
+        }
+        OutlinedTextField(
+            value = joinCode,
+            onValueChange = { joinCode = it },
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("Room code") },
+            singleLine = true,
+            placeholder = { Text("6 letters or full match id") },
+        )
+        Button(
+            onClick = { vm.joinOnlineNakama(joinCode) },
+            enabled = !busy && !onlineHostBusy,
+            modifier = Modifier.fillMaxWidth(),
+        ) {
+            Text(if (busy) "Connecting…" else "Join online game")
         }
         err?.let {
             Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall)
@@ -120,7 +124,7 @@ fun HeadToHeadLobbyScreen(nav: NavController) {
         Spacer(Modifier.height(8.dp))
         Button(
             onClick = {
-                vm.onScreenHidden()
+                vm.onExitLobbyViaBack()
                 nav.popBackStack()
             },
         ) {

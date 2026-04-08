@@ -67,7 +67,7 @@ fun LandingScreen(nav: NavController) {
         )
         Spacer(Modifier.height(8.dp))
         Text(
-            text = "Single player keeps your best score on this device. Play head-to-head on the same Wi‑Fi: open the lobby, choose a player, send an invite, then play when they accept.",
+            text = "Single player keeps your best score on this device. Play head-to-head online: open the lobby, host or join with a room code.",
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
         )
