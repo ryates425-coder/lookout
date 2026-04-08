@@ -2,6 +2,7 @@ import SwiftUI
 
 struct JoinLanView: View {
     @EnvironmentObject private var appModel: AppModel
+    @EnvironmentObject private var userSettings: UserSettings
     @Environment(\.dismiss) private var dismiss
 
     @State private var ip = ""
@@ -27,14 +28,16 @@ struct JoinLanView: View {
         }
         .padding(24)
         .fullScreenCover(isPresented: $showGame, onDismiss: {
-            appModel.lanSession?.close()
-            appModel.lanSession = nil
+            vm?.stop()
+            VersusBus.shared.reset()
             vm = nil
+            dismiss()
         }) {
             if let vm {
                 NavigationStack {
                     GamePlayView(vm: vm)
                         .environmentObject(appModel)
+                        .environmentObject(userSettings)
                 }
             }
         }
@@ -51,12 +54,17 @@ struct JoinLanView: View {
         VersusBus.shared.reset()
         appModel.lanSession?.close()
         let s = LanMatchSession()
+        let am = appModel
+        s.onInboundVersusPause = { am.enqueueVersusPeerPause(ackMsgId: $0) }
+        s.onInboundVersusResume = { am.enqueueVersusPeerResume(ackMsgId: $0) }
+        s.onInboundVersusGarbage = { am.enqueueVersusPeerGarbage(rows: $0, ackMsgId: $1) }
         s.onMatchSeed = { seed in
-            vm = IOSGameViewModel(seed: seed, single: false, appModel: appModel)
+            vm = IOSGameViewModel(seed: seed, single: false, appModel: appModel, userSettings: userSettings)
             showGame = true
             busy = false
         }
         s.onPeerEliminated = { VersusBus.shared.peerEliminated() }
+        s.onPeerLeftGame = { msgId in am.enqueueVersusPeerLeft(ackMsgId: msgId) }
         s.onDisconnected = { VersusBus.shared.peerConnectionLost() }
         s.onError = { msg in
             err = msg

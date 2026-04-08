@@ -1,4 +1,4 @@
-LookOut Tetris — native Android + native iOS
+Look Out Below! — native Android + native iOS
 ============================================
 
 Android
@@ -12,8 +12,9 @@ iOS (Xcode on a Mac)
 1. Xcode → File → New → Project → App. Product name LookOutBelow, SwiftUI, Swift.
 2. Delete the default App file if needed. Drag everything under `ios/LookOutBelow/LookOutBelow/` into the app target (ensure “Copy if needed” and target membership checked).
 3. In the target’s Info, add `NSLocalNetworkUsageDescription`: e.g. “Local network is used for head‑to‑head games on Wi‑Fi.”
-4. Optional: add `bgm.mp3` to the app bundle for looping music (same copyright note as Android).
-5. Build and run on two devices on the same LAN: one taps Host, the other Join with the host’s IPv4; port 17339.
+4. Add `NSBonjourServices` (array): one entry `_lookoutbelow-h2h._tcp` so the head‑to‑head lobby can advertise and browse on the LAN.
+5. Optional: add `bgm.mp3` to the app bundle for looping music (same copyright note as Android).
+6. Build and run on two devices on the same Wi‑Fi: open “Play head-to-head”, enter a screen name, pick the other device, tap Play (LocXX-style HTTP on port 28765 + mDNS; no invite/accept). “Host on LAN” / “Join host” still use raw TCP port 17339.
 
 Cross‑platform LAN
 ------------------

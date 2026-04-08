@@ -4,6 +4,8 @@ import Foundation
 
 /// BGM: add `bgm.mp3` to the app bundle. SFX use short system sounds (Tetris-like; replace with assets if you prefer).
 final class TetrisAudio {
+    var soundEnabled = true
+
     private var bgmPlayer: AVAudioPlayer?
 
     init() {
@@ -22,6 +24,7 @@ final class TetrisAudio {
     }
 
     func play(_ ev: GameSoundEvent) {
+        guard soundEnabled else { return }
         switch ev {
         case .move:
             AudioServicesPlaySystemSound(1104)
@@ -37,6 +40,14 @@ final class TetrisAudio {
             AudioServicesPlaySystemSound(1322)
         case .gameOver:
             AudioServicesPlaySystemSound(1521)
+        case .levelUp:
+            AudioServicesPlaySystemSound(1025)
+        case .undo:
+            AudioServicesPlaySystemSound(1105)
+        case .floodFill:
+            AudioServicesPlaySystemSound(1104)
+        case .rowStrip:
+            AudioServicesPlaySystemSound(1322)
         }
     }
 

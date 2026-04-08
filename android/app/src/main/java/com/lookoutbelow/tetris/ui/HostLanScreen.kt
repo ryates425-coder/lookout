@@ -1,5 +1,7 @@
 package com.lookoutbelow.tetris.ui
 
+import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
@@ -22,8 +24,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.lookoutbelow.tetris.TetrisApplication
+import com.lookoutbelow.tetris.VersusPeerNetEvent
 import com.lookoutbelow.tetris.net.LanMatchSession
 import com.lookoutbelow.tetris.net.NetUtil
+import java.net.Inet4Address
+import java.net.InetAddress
 
 @Composable
 fun HostLanScreen(nav: NavController) {
@@ -45,6 +50,15 @@ fun HostLanScreen(nav: NavController) {
         app.lanSession?.close()
         error = null
         hint = "Waiting for opponent…"
+        val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val own =
+            try {
+                InetAddress.getByName(ip) as? Inet4Address
+            } catch (_: Exception) {
+                null
+            }
+        val gameNet =
+            if (own != null) NetUtil.networkOwningIpv4(cm, own) else NetUtil.preferredLanNetwork(cm, null)
         val holder = arrayOfNulls<LanMatchSession>(1)
         val session =
             LanMatchSession(
@@ -57,6 +71,18 @@ fun HostLanScreen(nav: NavController) {
                     }
                 },
                 onPeerEliminated = { VersusSignals.peerEliminated() },
+                onPeerGarbageRows = { rows, msgId ->
+                    app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.GarbageRows(rows, msgId))
+                },
+                onPeerVersusPause = { msgId ->
+                    app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.Pause(msgId))
+                },
+                onPeerVersusResume = { msgId ->
+                    app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.Resume(msgId))
+                },
+                onPeerLeftGame = { msgId ->
+                    app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.PeerLeft(msgId))
+                },
                 onDisconnected = { VersusSignals.peerConnectionLost() },
                 onError = { msg ->
                     main.post {
@@ -64,6 +90,8 @@ fun HostLanScreen(nav: NavController) {
                         hint = "Could not start match."
                     }
                 },
+                connectivityManager = cm,
+                lanNetwork = gameNet,
             )
         holder[0] = session
         app.lanSession = session

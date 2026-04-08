@@ -14,9 +14,9 @@ import androidx.navigation.navArgument
 import com.lookoutbelow.tetris.ui.GameScreen
 import com.lookoutbelow.tetris.ui.GameViewModel
 import com.lookoutbelow.tetris.ui.GameViewModelFactory
-import com.lookoutbelow.tetris.ui.HostLanScreen
-import com.lookoutbelow.tetris.ui.JoinLanScreen
+import com.lookoutbelow.tetris.ui.HeadToHeadLobbyScreen
 import com.lookoutbelow.tetris.ui.LandingScreen
+import com.lookoutbelow.tetris.ui.SettingsScreen
 import com.lookoutbelow.tetris.ui.theme.LookOutTetrisTheme
 
 class MainActivity : ComponentActivity() {
@@ -29,21 +29,31 @@ class MainActivity : ComponentActivity() {
                     composable("landing") {
                         LandingScreen(nav = nav)
                     }
-                    composable("host") {
-                        HostLanScreen(nav = nav)
+                    composable("settings") {
+                        SettingsScreen(nav = nav)
                     }
-                    composable("join") {
-                        JoinLanScreen(nav = nav)
+                    composable("headtohead") {
+                        HeadToHeadLobbyScreen(nav = nav)
                     }
-                    composable("game/single") {
+                    composable(
+                        route = "game/single?startLevel={startLevel}",
+                        arguments =
+                            listOf(
+                                navArgument("startLevel") {
+                                    type = NavType.IntType
+                                    defaultValue = 1
+                                },
+                            ),
+                    ) { entry ->
                         val app = LocalContext.current.applicationContext as TetrisApplication
                         val seed = remember { System.currentTimeMillis() xor System.nanoTime() }
-                        val factory = remember(seed) {
-                            GameViewModelFactory(app, true, seed)
+                        val startLevel = entry.arguments!!.getInt("startLevel").coerceAtLeast(1)
+                        val factory = remember(seed, startLevel) {
+                            GameViewModelFactory(app, true, seed, startLevel)
                         }
                         val vm: GameViewModel =
                             viewModel(
-                                key = "single-$seed",
+                                key = "single-$seed-$startLevel",
                                 factory = factory,
                             )
                         GameScreen(nav = nav, vm = vm)

@@ -1,5 +1,7 @@
 package com.lookoutbelow.tetris.ui
 
+import android.content.Context
+import android.net.ConnectivityManager
 import android.os.Handler
 import android.os.Looper
 import androidx.activity.compose.BackHandler
@@ -22,7 +24,11 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.lookoutbelow.tetris.TetrisApplication
+import com.lookoutbelow.tetris.VersusPeerNetEvent
 import com.lookoutbelow.tetris.net.LanMatchSession
+import com.lookoutbelow.tetris.net.NetUtil
+import java.net.Inet4Address
+import java.net.InetAddress
 
 @Composable
 fun JoinLanScreen(nav: NavController) {
@@ -68,6 +74,16 @@ fun JoinLanScreen(nav: NavController) {
                 error = null
                 VersusSignals.reset()
                 app.lanSession?.close()
+                val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+                val resolved =
+                    try {
+                        InetAddress.getByName(host)
+                    } catch (_: Exception) {
+                        error = "Invalid IP address."
+                        busy = false
+                        return@Button
+                    }
+                val joinNet = NetUtil.preferredLanNetwork(cm, resolved as? Inet4Address)
                 val holder = arrayOfNulls<LanMatchSession>(1)
                 val session =
                     LanMatchSession(
@@ -78,6 +94,18 @@ fun JoinLanScreen(nav: NavController) {
                             }
                         },
                         onPeerEliminated = { VersusSignals.peerEliminated() },
+                        onPeerGarbageRows = { rows, msgId ->
+                            app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.GarbageRows(rows, msgId))
+                        },
+                        onPeerVersusPause = { msgId ->
+                            app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.Pause(msgId))
+                        },
+                        onPeerVersusResume = { msgId ->
+                            app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.Resume(msgId))
+                        },
+                        onPeerLeftGame = { msgId ->
+                            app.enqueueVersusPeerNetEvent(VersusPeerNetEvent.PeerLeft(msgId))
+                        },
                         onDisconnected = { VersusSignals.peerConnectionLost() },
                         onError = { msg ->
                             main.post {
@@ -89,10 +117,26 @@ fun JoinLanScreen(nav: NavController) {
                                 }
                             }
                         },
+                        connectivityManager = null,
+                        lanNetwork = joinNet,
                     )
                 holder[0] = session
                 app.lanSession = session
-                session.join(host)
+                val joinLocalBind: InetAddress? =
+                    if (joinNet == null) {
+                        try {
+                            if (resolved is Inet4Address) {
+                                NetUtil.lanIpv4OnSameSubnet24As(resolved)?.let { InetAddress.getByName(it) }
+                            } else {
+                                null
+                            }
+                        } catch (_: Exception) {
+                            null
+                        }
+                    } else {
+                        null
+                    }
+                session.join(host, joinLocalBind)
             },
             enabled = !busy,
         ) {

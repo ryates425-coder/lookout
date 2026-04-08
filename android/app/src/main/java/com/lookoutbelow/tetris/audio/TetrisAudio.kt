@@ -8,6 +8,9 @@ import com.lookoutbelow.tetris.game.GameSoundEvent
 import java.io.IOException
 
 class TetrisAudio(context: Context) {
+    @Volatile
+    var soundEnabled: Boolean = true
+
     private val appContext = context.applicationContext
     private val tone = ToneGenerator(AudioManager.STREAM_MUSIC, 85)
     private var bgm: MediaPlayer? = null
@@ -29,6 +32,7 @@ class TetrisAudio(context: Context) {
     }
 
     fun startBgm() {
+        if (!soundEnabled) return
         try {
             bgm?.start()
         } catch (_: Exception) {
@@ -53,6 +57,7 @@ class TetrisAudio(context: Context) {
     }
 
     fun play(event: GameSoundEvent) {
+        if (!soundEnabled) return
         when (event) {
             GameSoundEvent.MOVE ->
                 tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 35)
@@ -68,6 +73,14 @@ class TetrisAudio(context: Context) {
                 tone.startTone(ToneGenerator.TONE_CDMA_HIGH_L, 180)
             GameSoundEvent.GAME_OVER ->
                 tone.startTone(ToneGenerator.TONE_CDMA_LOW_L, 250)
+            GameSoundEvent.UNDO ->
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP, 80)
+            GameSoundEvent.FLOOD_FILL ->
+                tone.startTone(ToneGenerator.TONE_PROP_BEEP2, 55)
+            GameSoundEvent.ROW_STRIP ->
+                tone.startTone(ToneGenerator.TONE_CDMA_ALERT_CALL_GUARD, 85)
+            GameSoundEvent.LEVEL_UP ->
+                tone.startTone(ToneGenerator.TONE_CDMA_HIGH_L, 220)
         }
     }
 
